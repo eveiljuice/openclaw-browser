@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    user-select: none;
+    overflow: hidden;
+  }
+
+  /* Tab bar */
+  #tabs {
+    display: flex;
+    align-items: center;
+    background: #181825;
+    height: 38px;
+    padding: 0 8px;
+    gap: 2px;
+    -webkit-app-region: drag;
+  }
+  .tab {
+    display: flex;
+    align-items: center;
+    padding: 6px 14px;
+    background: #313244;
+    border-radius: 8px 8px 0 0;
+    font-size: 12px;
+    cursor: pointer;
+    max-width: 200px;
+    min-width: 80px;
+    -webkit-app-region: no-drag;
+    position: relative;
+    color: #a6adc8;
+    transition: background 0.15s;
+  }
+  .tab.active {
+    background: #1e1e2e;
+    color: #cdd6f4;
+  }
+  .tab:hover { background: #45475a; }
+  .tab-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+  }
+  .tab-close {
+    margin-left: 8px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .tab-close:hover { background: #f38ba8; color: #1e1e2e; }
+  #new-tab {
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 18px;
+    color: #6c7086;
+    -webkit-app-region: no-drag;
+  }
+  #new-tab:hover { background: #313244; color: #cdd6f4; }
+
+  /* Address bar */
+  #navbar {
+    display: flex;
+    align-items: center;
+    padding: 6px 12px;
+    gap: 8px;
+    background: #1e1e2e;
+    border-bottom: 1px solid #313244;
+  }
+  .nav-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: #6c7086;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .nav-btn:hover { background: #313244; color: #cdd6f4; }
+  #url-input {
+    flex: 1;
+    height: 32px;
+    background: #313244;
+    border: 1px solid #45475a;
+    border-radius: 8px;
+    padding: 0 12px;
+    color: #cdd6f4;
+    font-size: 13px;
+    outline: none;
+  }
+  #url-input:focus { border-color: #89b4fa; }
+  #toggle-sidebar {
+    background: linear-gradient(135deg, #89b4fa, #cba6f7);
+    color: #1e1e2e;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #toggle-sidebar:hover { opacity: 0.85; }
+</style>
+</head>
+<body>
+  <div id="tabs">
+    <div class="tab active" data-id="1">
+      <span class="tab-title">New Tab</span>
+      <span class="tab-close">×</span>
+    </div>
+    <div id="new-tab">+</div>
+  </div>
+  <div id="navbar">
+    <button class="nav-btn" id="btn-back">←</button>
+    <button class="nav-btn" id="btn-forward">→</button>
+    <button class="nav-btn" id="btn-reload">⟳</button>
+    <input type="text" id="url-input" placeholder="Search or enter URL..." value="https://google.com">
+    <button id="toggle-sidebar">🤌 OpenClaw</button>
+  </div>
+
+<script>
+  let tabs = [{ id: 1, title: 'New Tab', url: 'https://google.com' }];
+  let activeTab = 1;
+  let nextId = 2;
+
+  // IPC: send command to Rust backend
+  function ipc(cmd, data) {
+    window.ipc.postMessage(JSON.stringify({ cmd, ...data }));
+  }
+
+  function renderTabs() {
+    const container = document.getElementById('tabs');
+    const newBtn = document.getElementById('new-tab');
+    container.querySelectorAll('.tab').forEach(el => el.remove());
+    tabs.forEach(t => {
+      const el = document.createElement('div');
+      el.className = 'tab' + (t.id === activeTab ? ' active' : '');
+      el.dataset.id = t.id;
+      el.innerHTML = `<span class="tab-title">${t.title}</span><span class="tab-close">×</span>`;
+      el.querySelector('.tab-title').onclick = () => switchTab(t.id);
+      el.querySelector('.tab-close').onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
+      container.insertBefore(el, newBtn);
+    });
+  }
+
+  function switchTab(id) {
+    activeTab = id;
+    const tab = tabs.find(t => t.id === id);
+    if (tab) {
+      document.getElementById('url-input').value = tab.url;
+      ipc('switch_tab', { tabId: id });
+    }
+    renderTabs();
+  }
+
+  function closeTab(id) {
+    if (tabs.length <= 1) return;
+    tabs = tabs.filter(t => t.id !== id);
+    ipc('close_tab', { tabId: id });
+    if (activeTab === id) switchTab(tabs[tabs.length - 1].id);
+    renderTabs();
+  }
+
+  document.getElementById('new-tab').onclick = () => {
+    const id = nextId++;
+    tabs.push({ id, title: 'New Tab', url: 'https://google.com' });
+    activeTab = id;
+    ipc('new_tab', { tabId: id, url: 'https://google.com' });
+    document.getElementById('url-input').value = 'https://google.com';
+    renderTabs();
+  };
+
+  document.getElementById('url-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      let url = e.target.value.trim();
+      if (!url.startsWith('http://') && !url.startsWith('https://')) {
+        if (url.includes('.') && !url.includes(' ')) {
+          url = 'https://' + url;
+        } else {
+          url = 'https://www.google.com/search?q=' + encodeURIComponent(url);
+        }
+      }
+      e.target.value = url;
+      const tab = tabs.find(t => t.id === activeTab);
+      if (tab) tab.url = url;
+      ipc('navigate', { tabId: activeTab, url });
+    }
+  });
+
+  document.getElementById('btn-back').onclick = () => ipc('go_back', { tabId: activeTab });
+  document.getElementById('btn-forward').onclick = () => ipc('go_forward', { tabId: activeTab });
+  document.getElementById('btn-reload').onclick = () => ipc('reload', { tabId: activeTab });
+  document.getElementById('toggle-sidebar').onclick = () => ipc('toggle_sidebar', {});
+
+  // Receive updates from Rust
+  window.updateTab = function(tabId, title, url) {
+    const tab = tabs.find(t => t.id === tabId);
+    if (tab) {
+      tab.title = title || tab.title;
+      tab.url = url || tab.url;
+      if (tabId === activeTab) {
+        document.getElementById('url-input').value = tab.url;
+      }
+      renderTabs();
+    }
+  };
+</script>
+</body>
+</html>

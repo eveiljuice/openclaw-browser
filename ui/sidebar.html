@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: #1e1e2e;
+    color: #cdd6f4;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  #header {
+    padding: 16px;
+    border-bottom: 1px solid #313244;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  #header h2 {
+    font-size: 15px;
+    background: linear-gradient(135deg, #89b4fa, #cba6f7);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  #status {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #a6e3a1;
+  }
+  #status.disconnected { background: #f38ba8; }
+
+  #messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .msg {
+    max-width: 90%;
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.5;
+    word-wrap: break-word;
+  }
+  .msg.user {
+    align-self: flex-end;
+    background: #89b4fa;
+    color: #1e1e2e;
+    border-bottom-right-radius: 4px;
+  }
+  .msg.assistant {
+    align-self: flex-start;
+    background: #313244;
+    border-bottom-left-radius: 4px;
+  }
+  .msg.system {
+    align-self: center;
+    background: transparent;
+    color: #6c7086;
+    font-size: 11px;
+    font-style: italic;
+  }
+  .msg pre {
+    background: #181825;
+    padding: 8px;
+    border-radius: 6px;
+    overflow-x: auto;
+    margin: 6px 0;
+    font-size: 12px;
+  }
+
+  #input-area {
+    padding: 12px;
+    border-top: 1px solid #313244;
+    display: flex;
+    gap: 8px;
+  }
+  #msg-input {
+    flex: 1;
+    background: #313244;
+    border: 1px solid #45475a;
+    border-radius: 8px;
+    padding: 8px 12px;
+    color: #cdd6f4;
+    font-size: 13px;
+    outline: none;
+    resize: none;
+    min-height: 36px;
+    max-height: 120px;
+    font-family: inherit;
+  }
+  #msg-input:focus { border-color: #89b4fa; }
+  #send-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: none;
+    background: #89b4fa;
+    color: #1e1e2e;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #send-btn:hover { background: #74c7ec; }
+
+  #context-badge {
+    padding: 4px 12px;
+    margin: 0 16px;
+    background: #313244;
+    border-radius: 6px;
+    font-size: 11px;
+    color: #6c7086;
+    display: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #context-badge.visible { display: block; }
+</style>
+</head>
+<body>
+  <div id="header">
+    <div id="status"></div>
+    <h2>🤌 OpenClaw</h2>
+  </div>
+  <div id="context-badge"></div>
+  <div id="messages">
+    <div class="msg system">Подключение к OpenClaw Gateway...</div>
+  </div>
+  <div id="input-area">
+    <textarea id="msg-input" rows="1" placeholder="Спросить OpenClaw..."></textarea>
+    <button id="send-btn">↑</button>
+  </div>
+
+<script>
+  const GATEWAY_URL = 'http://localhost:4152'; // OpenClaw Gateway default
+  const messagesEl = document.getElementById('messages');
+  const inputEl = document.getElementById('msg-input');
+  const statusEl = document.getElementById('status');
+  const contextBadge = document.getElementById('context-badge');
+  let sessionId = null;
+  let currentPageContext = null;
+
+  function addMessage(text, role) {
+    const div = document.createElement('div');
+    div.className = `msg ${role}`;
+    div.innerHTML = text.replace(/\n/g, '<br>');
+    messagesEl.appendChild(div);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  // Connect to OpenClaw Gateway
+  async function connect() {
+    try {
+      const res = await fetch(`${GATEWAY_URL}/api/health`);
+      if (res.ok) {
+        statusEl.className = '';
+        addMessage('Подключено к OpenClaw ✓', 'system');
+      }
+    } catch (e) {
+      statusEl.className = 'disconnected';
+      addMessage('Не удалось подключиться. Убедитесь что OpenClaw Gateway запущен.', 'system');
+    }
+  }
+
+  // Send message to OpenClaw
+  async function sendMessage(text) {
+    if (!text.trim()) return;
+    addMessage(text, 'user');
+    inputEl.value = '';
+
+    // Include page context if available
+    let fullMessage = text;
+    if (currentPageContext) {
+      fullMessage = `[Контекст страницы: ${currentPageContext.url} — "${currentPageContext.title}"]\n\n${text}`;
+    }
+
+    try {
+      const res = await fetch(`${GATEWAY_URL}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: fullMessage,
+          session: sessionId
+        })
+      });
+      const data = await res.json();
+      sessionId = data.sessionId || sessionId;
+      addMessage(data.reply || data.message || 'Нет ответа', 'assistant');
+    } catch (e) {
+      addMessage('Ошибка: ' + e.message, 'system');
+    }
+  }
+
+  // Receive page context from browser
+  window.setPageContext = function(url, title) {
+    currentPageContext = { url, title };
+    contextBadge.textContent = `📄 ${title}`;
+    contextBadge.className = 'visible';
+  };
+
+  window.clearPageContext = function() {
+    currentPageContext = null;
+    contextBadge.className = '';
+  };
+
+  // Input handling
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage(inputEl.value);
+    }
+  });
+  document.getElementById('send-btn').onclick = () => sendMessage(inputEl.value);
+
+  // Auto-resize textarea
+  inputEl.addEventListener('input', () => {
+    inputEl.style.height = 'auto';
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px';
+  });
+
+  connect();
+</script>
+</body>
+</html>
