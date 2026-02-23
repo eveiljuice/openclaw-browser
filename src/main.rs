@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use tao::{
     dpi::{LogicalPosition, LogicalSize},
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoop, EventLoopProxy},
+    event_loop::{ControlFlow, EventLoopBuilder},
     window::WindowBuilder,
 };
 use wry::{Rect, WebView, WebViewBuilder};
@@ -100,8 +100,8 @@ fn create_tab_webview(
     Ok(webview)
 }
 
-fn main() -> wry::Result<()> {
-    let event_loop: EventLoop<AppEvent> = EventLoop::with_user_event();
+fn main() {
+    let event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
     let window = WindowBuilder::new()
@@ -150,16 +150,19 @@ fn main() -> wry::Result<()> {
                 }
             }
         })
-        .build(&window)?;
+        .build(&window)
+        .expect("Failed to create chrome webview");
 
     // Sidebar (OpenClaw chat)
     let sidebar_webview = WebViewBuilder::new()
         .with_bounds(state.sidebar_rect())
         .with_html(SIDEBAR_HTML)
-        .build(&window)?;
+        .build(&window)
+        .expect("Failed to create sidebar webview");
 
     // First tab
-    let first_tab = create_tab_webview(&window, &state, "https://google.com")?;
+    let first_tab = create_tab_webview(&window, &state, "https://google.com")
+        .expect("Failed to create first tab");
     state.tabs.insert(1, first_tab);
 
     // Event loop
